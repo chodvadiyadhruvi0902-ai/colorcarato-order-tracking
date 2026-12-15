@@ -2,11 +2,10 @@
 
 client_id = "7993c21d7cf7fa3600b252441a182aab"
 name = "Colorcarato Order Tracking"
-application_url = "https://example.com"
+application_url = "https://colorcarato-order-tracking.onrender.com"
 embedded = true
 
 [build]
-include_config_on_deploy = true
 automatically_update_urls_on_dev = true
 
 [webhooks]
@@ -25,7 +24,7 @@ api_version = "2027-01"
 scopes = "read_orders,write_app_proxy"
 
 [auth]
-redirect_urls = [ "https://example.com/api/auth" ]
+redirect_urls = [ "https://colorcarato-order-tracking.onrender.com/auth/callback" ]
 
 [app_proxy]
 url = "/api/order-tracking"
