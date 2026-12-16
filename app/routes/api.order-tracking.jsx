@@ -1,101 +1,225 @@
+
 import { authenticate } from "../shopify.server";
 
 const json = (data, status = 200) =>
   new Response(JSON.stringify(data), {
     status,
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      "Cache-Control": "no-store",
+    },
   });
 
 export const action = async ({ request }) => {
-  // Verifies Shopify's signature, so only your store can call this route
-  const { admin } = await authenticate.public.appProxy(request);
-  if (!admin) return json({ verified: false }, 401);
+  try {
+    // Verify the Shopify app proxy request.
+    const { admin } = await authenticate.public.appProxy(request);
 
-  const body = await request.json().catch(() => ({}));
-  const orderNumber = String(body.order_number || "").replace("#", "").trim();
-  const email = String(body.email || "").trim().toLowerCase();
+    if (!admin) {
+      return json({ verified: false }, 401);
+    }
 
-  if (!orderNumber || !email) return json({ verified: false }, 400);
+    const body = await request.json().catch(() => ({}));
 
-  const response = await admin.graphql(
-    `#graphql
-    query ($q: String!) {
-      orders(first: 1, query: $q) {
-        nodes {
-          name
-          email
-          createdAt
-          shippingAddress { name address1 address2 city province zip country }
-          shippingLine { title }
-          fulfillments(first: 5) {
-            estimatedDeliveryAt
+    const orderNumber = String(body.order_number || "")
+      .trim()
+      .replace(/^#/, "");
+
+    const email = String(body.email || "")
+      .trim()
+      .toLowerCase();
+
+    // Validate customer input.
+    if (
+      !orderNumber ||
+      !/^[a-zA-Z0-9_-]{1,32}$/.test(orderNumber) ||
+      !email ||
+      email.length > 254 ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+    ) {
+      return json({ verified: false }, 400);
+    }
+
+    // Find the order in Shopify.
+    const response = await admin.graphql(
+      `#graphql
+      query OrderTracking($q: String!) {
+        orders(first: 1, query: $q) {
+          nodes {
+            name
+            email
             createdAt
-            deliveredAt
-            trackingInfo { number url company }
-          }
-          lineItems(first: 20) {
-            nodes {
+
+            shippingAddress {
+              name
+              address1
+              address2
+              city
+              province
+              zip
+              country
+            }
+
+            shippingLine {
               title
-              variantTitle
-              quantity
-              image { url }
-              originalUnitPriceSet { shopMoney { amount currencyCode } }
+            }
+
+            fulfillments(first: 5) {
+              estimatedDeliveryAt
+              createdAt
+              deliveredAt
+
+              trackingInfo {
+                number
+                url
+                company
+              }
+            }
+
+            lineItems(first: 20) {
+              nodes {
+                title
+                variantTitle
+                quantity
+                image {
+                  url
+                }
+                originalUnitPriceSet {
+                  shopMoney {
+                    amount
+                    currencyCode
+                  }
+                }
+              }
             }
           }
         }
+      }`,
+      {
+        variables: {
+          q: `name:#${orderNumber}`,
+        },
       }
-    }`,
-    { variables: { q: `name:#${orderNumber}` } }
-  );
+    );
 
-  const result = await response.json();
-  const order = result?.data?.orders?.nodes?.[0];
+    const result = await response.json();
 
-  // Same answer for "not found" and "wrong email"
-  if (!order || (order.email || "").toLowerCase() !== email) {
-    return json({ verified: false }, 404);
+    // Do not expose Shopify API errors to customers.
+    if (!response.ok || result.errors?.length) {
+      return json({ verified: false }, 502);
+    }
+
+    const order = result?.data?.orders?.nodes?.[0];
+
+    // Same response for incorrect email and missing order.
+    if (
+      !order ||
+      (order.email || "").trim().toLowerCase() !== email
+    ) {
+      return json({ verified: false }, 404);
+    }
+
+    const fulfillments = order.fulfillments || [];
+    const fulfillment = fulfillments[0];
+
+    const tracking = fulfillments.flatMap(
+      (item) => item.trackingInfo || []
+    );
+
+    const firstTracking = tracking[0];
+    const address = order.shippingAddress;
+
+    const formatDate = (date) =>
+      date
+        ? new Date(date).toLocaleDateString("en-GB", {
+            day: "numeric",
+            month: "short",
+            year: "numeric",
+            timeZone: "UTC",
+          })
+        : "";
+
+    const shipped = fulfillments.length > 0;
+
+    const delivered = fulfillments.some(
+      (item) => Boolean(item.deliveredAt)
+    );
+
+    return json({
+      verified: true,
+
+      order_number: order.name,
+      placed_date: formatDate(order.createdAt),
+
+      status: delivered
+        ? "Delivered"
+        : shipped
+          ? "Shipped"
+          : "Processing",
+
+      estimated_delivery: formatDate(
+        fulfillment?.estimatedDeliveryAt
+      ),
+
+      shipping_address: address
+        ? [
+            address.name,
+            address.address1,
+            address.address2,
+            [address.city, address.province, address.zip]
+              .filter(Boolean)
+              .join(", "),
+            address.country,
+          ]
+            .filter(Boolean)
+            .join("\n")
+        : "",
+
+      shipping_method:
+        order.shippingLine?.title || "Standard shipping",
+
+      tracking_number: firstTracking?.number || "",
+      tracking_url: firstTracking?.url || "",
+      tracking_company: firstTracking?.company || "",
+
+      timeline: [
+        {
+          label: "Order placed",
+          complete: true,
+          date: formatDate(order.createdAt),
+        },
+        {
+          label: "Shipped",
+          complete: shipped,
+          date: formatDate(fulfillment?.createdAt),
+        },
+        {
+          label: "Delivered",
+          complete: delivered,
+          date: formatDate(
+            fulfillments.find((item) => item.deliveredAt)
+              ?.deliveredAt
+          ),
+        },
+      ],
+
+      items: order.lineItems.nodes.map((item) => ({
+        title: item.title,
+        variant: item.variantTitle || "",
+        quantity: item.quantity,
+        image: item.image?.url || "",
+
+        price: item.originalUnitPriceSet?.shopMoney
+          ? `${item.originalUnitPriceSet.shopMoney.currencyCode} ${
+              item.originalUnitPriceSet.shopMoney.amount
+            }`
+          : "",
+      })),
+    });
+  } catch (error) {
+    // Do not log order details, email addresses or GraphQL results.
+    console.error("Order tracking request failed:", error.message);
+
+    return json({ verified: false }, 500);
   }
-
-  const f = order.fulfillments?.[0];
-  const t = f?.trackingInfo?.[0];
-  const a = order.shippingAddress;
-  const fmt = (d) =>
-    d
-      ? new Date(d).toLocaleDateString("en-GB", {
-          day: "numeric",
-          month: "short",
-          year: "numeric",
-        })
-      : "";
-
-  const shipped = !!f;
-  const delivered = !!f?.deliveredAt;
-
-  return json({
-    verified: true,
-    order_number: order.name,
-    placed_date: fmt(order.createdAt),
-    status: delivered ? "Delivered" : shipped ? "Shipped" : "Processing",
-    estimated_delivery: fmt(f?.estimatedDeliveryAt),
-    shipping_address: a
-      ? [a.name, a.address1, a.address2, `${a.city}, ${a.province || ""} ${a.zip}`, a.country]
-          .filter(Boolean)
-          .join("\n")
-      : "",
-    shipping_method: order.shippingLine?.title || "Standard shipping",
-    tracking_number: t?.number || "",
-    tracking_url: t?.url || "",
-    timeline: [
-      { label: "Order placed", complete: true, date: fmt(order.createdAt) },
-      { label: "Shipped", complete: shipped, date: fmt(f?.createdAt) },
-      { label: "Delivered", complete: delivered, date: fmt(f?.deliveredAt) },
-    ],
-    items: order.lineItems.nodes.map((i) => ({
-      title: i.title,
-      variant: i.variantTitle || "",
-      quantity: i.quantity,
-      image: i.image?.url || "",
-      price: `${i.originalUnitPriceSet.shopMoney.currencyCode} ${i.originalUnitPriceSet.shopMoney.amount}`,
-    })),
-  });
 };

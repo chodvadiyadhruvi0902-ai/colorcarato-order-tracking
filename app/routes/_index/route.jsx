@@ -1,4 +1,11 @@
-import { redirect, Form, useActionData, useLoaderData } from "react-router";
+
+import {
+  redirect,
+  Form,
+  useActionData,
+  useLoaderData,
+} from "react-router";
+
 import { login } from "../../shopify.server";
 import { loginErrorMessage } from "./error.server";
 import styles from "./styles.module.css";
@@ -15,7 +22,6 @@ export const loader = async ({ request }) => {
 
 export const action = async ({ request }) => {
   const errors = loginErrorMessage(await login(request));
-
   return { errors };
 };
 
@@ -27,34 +33,55 @@ export default function App() {
   return (
     <div className={styles.index}>
       <div className={styles.content}>
-        <h1 className={styles.heading}>A short heading about [your app]</h1>
+        <h1 className={styles.heading}>
+          ColorCarato Order Tracking
+        </h1>
+
         <p className={styles.text}>
-          A tagline about [your app] that describes your value proposition.
+          Track your personalized jewelry orders easily.
+          Stay updated on your order status, shipping and delivery.
         </p>
+
         {showForm && (
           <Form className={styles.form} method="post">
             <label className={styles.label}>
               <span>Shop domain</span>
-              <input className={styles.input} type="text" name="shop" />
-              <span>{errors?.shop ?? "e.g: my-shop-domain.myshopify.com"}</span>
+
+              <input
+                className={styles.input}
+                type="text"
+                name="shop"
+                placeholder="colorcarato.myshopify.com"
+                autoComplete="url"
+              />
+
+              <span>
+                {errors?.shop ??
+                  "Enter your Shopify store domain to log in."}
+              </span>
             </label>
+
             <button className={styles.button} type="submit">
               Log in
             </button>
           </Form>
         )}
+
         <ul className={styles.list}>
           <li>
-            <strong>Product feature</strong>. Some detail about your feature and
-            its benefit to your customer.
+            <strong>Order Status.</strong>
+            Check whether your order is being processed,
+            shipped or delivered.
           </li>
+
           <li>
-            <strong>Product feature</strong>. Some detail about your feature and
-            its benefit to your customer.
+            <strong>Live Shipping Updates.</strong>
+            View your tracking number and courier tracking link.
           </li>
+
           <li>
-            <strong>Product feature</strong>. Some detail about your feature and
-            its benefit to your customer.
+            <strong>Delivery Information.</strong>
+            View your estimated delivery date and shipping details.
           </li>
         </ul>
       </div>

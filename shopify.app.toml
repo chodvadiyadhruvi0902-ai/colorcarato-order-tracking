@@ -1,32 +1,25 @@
 # Learn more about configuring your app at https://shopify.dev/docs/apps/tools/cli/configuration
 
-client_id = "7993c21d7cf7fa3600b252441a182aab"
+client_id = "12527b2559d8915b2f8aa0e4c846eaf2"
 name = "Colorcarato Order Tracking"
 application_url = "https://colorcarato-order-tracking.onrender.com"
 embedded = true
 
-[build]
-automatically_update_urls_on_dev = true
+[app_proxy]
+url = "https://colorcarato-order-tracking.onrender.com/api/order-tracking"
+subpath = "order-tracking"
+prefix = "apps"
 
 [webhooks]
-api_version = "2027-01"
-
-  [[webhooks.subscriptions]]
-  topics = [ "app/uninstalled" ]
-  uri = "/webhooks/app/uninstalled"
-
-  [[webhooks.subscriptions]]
-  topics = [ "app/scopes_update" ]
-  uri = "/webhooks/app/scopes_update"
+api_version = "2026-10"
 
 [access_scopes]
 # Learn more at https://shopify.dev/docs/apps/tools/cli/configuration#access_scopes
 scopes = "read_orders,write_app_proxy"
+optional_scopes = [ ]
+use_legacy_install_flow = false
 
 [auth]
-redirect_urls = [ "https://colorcarato-order-tracking.onrender.com/auth/callback" ]
-
-[app_proxy]
-url = "/api/order-tracking"
-prefix = "apps"
-subpath = "order-tracking"
+redirect_urls = [
+  "https://colorcarato-order-tracking.onrender.com/auth/callback"
+]
